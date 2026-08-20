@@ -1,8 +1,15 @@
 """Contracts for the Rust-backed vault memory provider."""
 
 import json
+from pathlib import Path
 
 from plugins.memory.vault import VaultMemoryProvider
+
+
+def test_manifest_declares_pre_compress_hook():
+    manifest = Path(__file__).parents[3] / "plugins" / "memory" / "vault" / "plugin.yaml"
+
+    assert "  - on_pre_compress\n" in manifest.read_text(encoding="utf-8")
 
 
 def _provider():
