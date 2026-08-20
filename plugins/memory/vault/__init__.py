@@ -93,13 +93,29 @@ class VaultMemoryProvider(MemoryProvider):
             "'cargo build --release' or set HERMES_MEMORY_BIN to hermes-memory.exe."
         )
 
+    @staticmethod
+    def _resolve_root(hermes_home: str | Path) -> Path:
+        """Resolve the data root, allowing profiles and MCP clients to share it."""
+        configured = os.environ.get("HERMES_VAULT_ROOT", "").strip()
+        if not configured:
+            try:
+                from hermes_cli.config import cfg_get, load_config
+
+                configured = str(cfg_get(load_config(), "memory", "vault_root") or "").strip()
+            except Exception:
+                configured = ""
+        root = Path(configured).expanduser() if configured else Path(hermes_home) / "memory-vault"
+        if not root.is_absolute():
+            raise RuntimeError("memory.vault_root must be an absolute path")
+        return root.resolve()
+
     def initialize(self, session_id: str, **kwargs) -> None:
         hermes_home = Path(str(kwargs["hermes_home"]))
         binary = self._resolve_binary(hermes_home)
         if binary is None:
             raise RuntimeError(self.unavailable_reason())
         self._binary = binary
-        self._root = hermes_home / "memory-vault"
+        self._root = self._resolve_root(hermes_home)
         self._vault = self._root / "vault"
         self._workspace = self._normalize_workspace(
             str(kwargs.get("agent_workspace") or "hermes")
@@ -424,19 +440,44 @@ class VaultMemoryProvider(MemoryProvider):
 
     def prefetch(self, query: str, *, session_id: str = "") -> str:
         self._last_recall_count = 0
-        hits = self._run(
-            [
+        def search(workspace: str) -> Any:
+            return self._run([
                 "search",
                 "--query",
                 query,
                 "--workspace",
-                self._workspace,
+                workspace,
                 "--limit",
                 "8",
                 "--max-bytes",
                 "3500",
-            ]
-        )
+            ])
+
+        local_hits = search(self._workspace)
+        hits = list(local_hits) if isinstance(local_hits, list) else []
+        # Cross-client checkpoints intentionally live in one explicit shared
+        # namespace. Merge that namespace after local results so project-local
+        # facts retain priority. Never search every workspace: that could leak
+        # unrelated project context into the current turn.
+        if self._workspace != "shared-agents":
+            shared_hits = search("shared-agents")
+            if isinstance(shared_hits, list):
+                seen_ids = {
+                    str(hit.get("id"))
+                    for hit in hits
+                    if isinstance(hit, dict) and hit.get("id") is not None
+                }
+                for hit in shared_hits:
+                    if len(hits) >= 12:
+                        break
+                    if not isinstance(hit, dict):
+                        continue
+                    hit_id = str(hit.get("id"))
+                    if hit.get("id") is not None and hit_id in seen_ids:
+                        continue
+                    hits.append(hit)
+                    if hit.get("id") is not None:
+                        seen_ids.add(hit_id)
         if not isinstance(hits, list) or not hits:
             return ""
         hits = self._sanitize_hits(hits)
