@@ -4,4 +4,5 @@ description: "Local-first Rust memory vault with complete turn capture, SQLite/F
 hooks:
   - sync_turn
   - prefetch
+  - on_pre_compress
   - backup_paths
