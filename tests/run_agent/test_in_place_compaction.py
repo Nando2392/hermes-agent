@@ -11,10 +11,22 @@ exactly as before.
 
 import os
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+
+@contextmanager
+def _temporary_session_db(db_cls):
+    """Close SQLite before TemporaryDirectory removes it on Windows."""
+    with tempfile.TemporaryDirectory() as tmp:
+        db = db_cls(db_path=Path(tmp) / "t.db")
+        try:
+            yield db
+        finally:
+            db.close()
 
 
 def _make_agent(session_db, session_id, *, in_place):
@@ -64,8 +76,7 @@ class TestInPlaceCompaction:
         from hermes_state import SessionDB
         from agent.conversation_compression import compress_context
 
-        with tempfile.TemporaryDirectory() as tmp:
-            db = SessionDB(db_path=Path(tmp) / "t.db")
+        with _temporary_session_db(SessionDB) as db:
             sid = "20260619_120000_aaaaaa"
             _seed(db, sid, "my-research")
             agent = _make_agent(db, sid, in_place=True)
@@ -129,8 +140,7 @@ class TestInPlaceCompaction:
         from hermes_state import SessionDB
         from agent.conversation_compression import compress_context
 
-        with tempfile.TemporaryDirectory() as tmp:
-            db = SessionDB(db_path=Path(tmp) / "t.db")
+        with _temporary_session_db(SessionDB) as db:
             sid = "20260619_120500_cccccc"
             _seed(db, sid, "alt")
             agent = _make_agent(db, sid, in_place=True)
@@ -148,8 +158,7 @@ class TestInPlaceCompaction:
         from hermes_state import SessionDB
         from agent.conversation_compression import compress_context
 
-        with tempfile.TemporaryDirectory() as tmp:
-            db = SessionDB(db_path=Path(tmp) / "t.db")
+        with _temporary_session_db(SessionDB) as db:
             _seed(db, "rot_flush", "f")
             agent = _make_agent(db, "rot_flush", in_place=False)
             calls = {"n": 0}
@@ -171,8 +180,7 @@ class TestRotationFallbackWhenFlagOff:
         from hermes_state import SessionDB
         from agent.conversation_compression import compress_context
 
-        with tempfile.TemporaryDirectory() as tmp:
-            db = SessionDB(db_path=Path(tmp) / "t.db")
+        with _temporary_session_db(SessionDB) as db:
             sid = "20260619_130000_bbbbbb"
             _seed(db, sid, "my-research")
             agent = _make_agent(db, sid, in_place=False)
@@ -215,8 +223,7 @@ class TestInPlaceSignalForGateway:
         from hermes_state import SessionDB
         from agent.conversation_compression import compress_context
 
-        with tempfile.TemporaryDirectory() as tmp:
-            db = SessionDB(db_path=Path(tmp) / "t.db")
+        with _temporary_session_db(SessionDB) as db:
             # in-place → flag True
             _seed(db, "s_ip", "ip")
             a_ip = _make_agent(db, "s_ip", in_place=True)
@@ -258,8 +265,7 @@ class TestInPlaceAntiGrowthGuard:
         from hermes_state import SessionDB
         from agent.conversation_compression import compress_context
 
-        with tempfile.TemporaryDirectory() as tmp:
-            db = SessionDB(db_path=Path(tmp) / "t.db")
+        with _temporary_session_db(SessionDB) as db:
             sid = "20260619_antigrow"
             _seed(db, sid, "grow")
             agent = _make_agent(db, sid, in_place=True)
@@ -299,8 +305,7 @@ class TestInPlaceAntiGrowthGuard:
         from hermes_state import SessionDB
         from agent.conversation_compression import compress_context
 
-        with tempfile.TemporaryDirectory() as tmp:
-            db = SessionDB(db_path=Path(tmp) / "t.db")
+        with _temporary_session_db(SessionDB) as db:
             sid = "20260619_shrink"
             _seed(db, sid, "shrink")
             agent = _make_agent(db, sid, in_place=True)
@@ -330,8 +335,7 @@ class TestCompactedTurnsStaySearchable:
     def test_compacted_turns_found_by_default_search(self):
         from hermes_state import SessionDB
 
-        with tempfile.TemporaryDirectory() as tmp:
-            db = SessionDB(db_path=Path(tmp) / "t.db")
+        with _temporary_session_db(SessionDB) as db:
             sid = "20260619_search"
             db.create_session(sid, "cli", model="test/model")
             for r, c in [
@@ -367,8 +371,7 @@ class TestCompactedTurnsStaySearchable:
         search — the distinction the compacted flag preserves."""
         from hermes_state import SessionDB
 
-        with tempfile.TemporaryDirectory() as tmp:
-            db = SessionDB(db_path=Path(tmp) / "t.db")
+        with _temporary_session_db(SessionDB) as db:
             sid = "20260619_undo"
             db.create_session(sid, "cli", model="test/model")
             db.append_message(session_id=sid, role="user", content="ZEBRAWORD remember this")
